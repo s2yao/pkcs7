@@ -189,3 +189,29 @@ iuZidpUfFhSk+Ls7TU/kB74ckfUGj5q/5HcKJgb/S+FYUV7eu0ewzTyW1uRl/d0U
 Tb7e7EjgDGJsjOTMdTrMfv8ho8kAAAAAAAA=
 -----END PKCS7-----
 `
+
+func TestBer2Der_NestingDepthLimit(t *testing.T) {
+	// A constructed indefinite-length header is two bytes, which is the cheapest way
+	// for an input to buy recursion depth in readObject. Both fixtures below are
+	// well-formed BER — a chain of nested indefinite-length SEQUENCEs around a
+	// zero-length OCTET STRING, closed by one end-of-contents marker per level — so
+	// the depth limit is the only thing that can distinguish them.
+	nested := func(levels int) []byte {
+		ber := bytes.Repeat([]byte{0x30, 0x80}, levels)
+		ber = append(ber, 0x04, 0x00)
+		return append(ber, bytes.Repeat([]byte{0x00, 0x00}, levels)...)
+	}
+
+	if _, err := ber2der(nested(maxNestingDepth + 1)); err == nil {
+		t.Error("ber2der accepted input nested past maxNestingDepth")
+	} else if !strings.Contains(err.Error(), "nesting") {
+		t.Errorf("ber2der rejected over-deep input for the wrong reason: %v", err)
+	}
+
+	// One level inside the limit still parses, so the limit cannot be what rejects a
+	// legitimately nested structure.
+	if _, err := ber2der(nested(maxNestingDepth - 1)); err != nil {
+		t.Errorf("ber2der rejected input nested %d levels, inside the %d limit: %v",
+			maxNestingDepth-1, maxNestingDepth, err)
+	}
+}
